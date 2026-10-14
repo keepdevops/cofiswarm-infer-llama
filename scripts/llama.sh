@@ -3,7 +3,7 @@
 # llama.cpp Build Script for M3 Mac - Fixed v3 (mlx-env safe)
 # =============================================
 
-BASE_DIR="/Users/Shared/llama"
+BASE_DIR="${LLAMA_BASE_DIR:?set LLAMA_BASE_DIR to the directory holding llama.cpp-master and models/}"
 LLAMA_DIR="$BASE_DIR/llama.cpp-master"
 MODELS_DIR="$BASE_DIR/models"
 
