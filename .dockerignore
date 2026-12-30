@@ -1,0 +1,14 @@
+.git
+.gitignore
+**/*_test.go
+test/
+scripts/
+spec/
+deploy/entrypoint.sh
+configs/
+*.md
+LICENSE
+Makefile
+.env
+*.log
+cofiswarm-infer-llama

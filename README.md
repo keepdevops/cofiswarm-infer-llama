@@ -59,6 +59,24 @@ make test
 # same as: ./test/scripts/assert-layout.sh infer-llama
 ```
 
+### Docker (Go sidecar only)
+
+`deploy/Dockerfile` is a multi-stage image for the Go sidecar. It does **not** install `llama-server` or ship models; keep `deploy/entrypoint.sh` for launching `llama-server` on a host (or separate image) that already has the binary and a GGUF.
+
+```bash
+docker build -f deploy/Dockerfile -t cofiswarm-infer-llama .
+docker run --rm -p 9089:9089 cofiswarm-infer-llama
+curl -sS http://127.0.0.1:9089/healthz   # -> ok
+```
+
+The image defaults `COFISWARM_INFER_LISTEN=:9089`, exposes port `9089`, runs as non-root, and defines a `HEALTHCHECK` against `/healthz`. Override listen or llama URL as needed:
+
+```bash
+docker run --rm -p 9089:9089 \
+  -e COFISWARM_LLAMA_SERVER_URL=http://host.docker.internal:8080 \
+  cofiswarm-infer-llama
+```
+
 ## Usage
 
 HTTP mode requires an explicit listen address (no default port — older fixed ports collided with model servers):
@@ -129,12 +147,12 @@ Uses variables such as `COFISWARM_INFER_MODEL_PATH`, `MATRIX_LLAMA_SERVER`, `COF
 
 ## Status / limitations
 
-Verified in this environment: `go test ./...`, `go build` / `go install`, `make test`, HTTP `/healthz` + `/v1/info` (available and unavailable engine), and bus mode against a local NATS server with JSON `{}` requests.
+Verified in this environment: `go test ./...`, `go build` / `go install`, `make test`, HTTP `/healthz` + `/v1/info` (available and unavailable engine), bus mode against a local NATS server with JSON `{}` requests, and `docker build` / `docker run` of the sidecar image with `curl` to `/healthz`.
 
 Honest gaps:
 
 - **Not an inference server.** Token generation still requires a separate `llama-server` (or equivalent) process.
-- **`deploy/Dockerfile` is stale / broken.** Comments and `COPY` paths refer to another tree (`docker/Dockerfile.metal`, `requirements*.txt`, `scripts/build_cpp_binaries.sh`) that are not in this repo; it does not build the Go sidecar.
+- **Docker image is sidecar-only.** `deploy/Dockerfile` builds `cmd/cofiswarm-infer-llama`; it does not bundle `llama-server`, GGUF models, or `deploy/entrypoint.sh`.
 - **`scripts/llama.sh`** is a macOS Apple Silicon (Metal) helper to clone/build llama.cpp. It is not wired into `make` and was not runnable on Linux here (`xcrun` / Metal).
 - **`deploy/entrypoint.sh`** was syntax-checked and confirmed to require `COFISWARM_INFER_MODEL_PATH` and `MATRIX_LLAMA_SERVER`; a full `llama-server` launch was not exercised (no binary/model in this environment).
 - **`spec/spawn_args.h.reference`** is a C++ reference snippet for spawn argument construction elsewhere; it is not compiled in this Go module.

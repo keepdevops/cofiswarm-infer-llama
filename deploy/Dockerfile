@@ -1,30 +1,43 @@
-# MS-145: macOS Apple Silicon (Metal) build environment for the C++ coordinator.
-# Metal/GPU access requires a bare-metal host — this container provides a
-# reproducible build + test environment only. Run inference on the host;
-# use 'brewctl launch' to start the coordinator there.
+# Build and run the Go sidecar (cmd/cofiswarm-infer-llama).
+# This image does NOT include llama-server; use deploy/entrypoint.sh on a host
+# (or a separate image) that already has a llama-server binary and model.
 #
-# Build:  docker build -f docker/Dockerfile.metal -t matrix-metal-build .
-# Usage:  docker run --rm -v $(pwd):/workspace matrix-metal-build bash scripts/build_cpp_binaries.sh
+# Build:  docker build -f deploy/Dockerfile -t cofiswarm-infer-llama .
+# Run:    docker run --rm -p 9089:9089 cofiswarm-infer-llama
+# Health: curl -sS http://127.0.0.1:9089/healthz
 
-FROM ubuntu:24.04
+# --- build ---
+FROM golang:1.25-bookworm AS build
 
-ENV DEBIAN_FRONTEND=noninteractive
+WORKDIR /src
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    cmake \
-    git \
-    curl \
-    python3 \
-    python3-pip \
-    python3-venv \
-    libssl-dev \
-    && rm -rf /var/lib/apt/lists/*
+COPY go.mod go.sum ./
+RUN go mod download
 
-WORKDIR /workspace
+COPY cmd/ ./cmd/
+COPY internal/ ./internal/
 
-# Install Python test dependencies (no mlx — Metal is host-only)
-COPY requirements*.txt ./
-RUN python3 -m pip install --no-cache-dir -r requirements.txt 2>/dev/null || true
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" \
+    -o /out/cofiswarm-infer-llama ./cmd/cofiswarm-infer-llama
 
-CMD ["bash"]
+# --- runtime ---
+FROM debian:bookworm-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 65532 nonroot \
+    && useradd --system --uid 65532 --gid nonroot --home-dir /nonexistent --shell /usr/sbin/nologin nonroot
+
+COPY --from=build /out/cofiswarm-infer-llama /usr/local/bin/cofiswarm-infer-llama
+
+# Sensible container default (host binary still requires an explicit listen address).
+ENV COFISWARM_INFER_LISTEN=:9089
+EXPOSE 9089
+
+USER nonroot:nonroot
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:9089/healthz || exit 1
+
+ENTRYPOINT ["/usr/local/bin/cofiswarm-infer-llama"]
